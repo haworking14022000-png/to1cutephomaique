@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bắc Trung Bộ | NÔNG NGHIỆP - LÂM NGHIỆP - THUỶ SẢN</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <style>
+        body { font-family: 'Inter', sans-serif; background: #0f172a; color: #f8fafc; overflow: hidden; }
+        #map { height: 100vh; width: 100%; z-index: 1; background: #0f172a !important; }
+
+        /* Glassmorphism Sidebar */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(16px);
+            border-left: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: -10px 0 30px rgba(0,0,0,0.5);
+        }
+
+        .info-panel {
+            position: absolute;
+            top: 0; right: 0;
+            width: 450px; height: 100vh;
+            z-index: 2000;
+            transform: translateX(100%);
+            transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+            display: flex;
+            flex-direction: column;
+        }
+        .info-panel.active { transform: translateX(0); }
+
+        /* Custom Map Style Overlay */
+        .leaflet-container { background: #0f172a !important; }
+        .leaflet-tile { filter: invert(100%) hue-rotate(180deg) brightness(95%) contrast(90%); opacity: 0.3 !important; }
+
+        /* Animated Progress Bars */
+        .stat-bar { height: 6px; background: rgba(255,255,255,0.1); border-radius: 3px; overflow: hidden; }
+        .stat-progress { height: 100%; transition: width 1.2s cubic-bezier(0.17, 0.67, 0.83, 0.67); }
+
+        .province-card {
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            background: rgba(255, 255, 255, 0.03);
+            transition: all 0.3s ease;
+        }
+
+        /* Image Display */
+        .img-container {
+            height: 240px;
+            width: 100%;
+            overflow: hidden;
+            border-radius: 1rem;
+            position: relative;
+        }
+        .province-img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: transform 1.2s ease;
+        }
+        .info-panel.active .province-img {
+            transform: scale(1.08);
+        }
+
+        /* Tooltip & UI */
+        .custom-tooltip {
+            background: #1e293b;
+            color: #10b981;
+            border: 1px solid #334155;
+            font-weight: 700;
+            font-size: 14px;
+            padding: 5px 12px;
+            border-radius: 20px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+        }
+
+        .icon-circle {
+            width: 40px; height: 40px;
+            display: flex; align-items: center; justify-content: center;
+            border-radius: 50%;
+            background: rgba(16, 185, 129, 0.1);
+            color: #10b981;
+            flex-shrink: 0;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
+    </style>
+</head>
+<body>
+
+    <div id="map"></div>
+
+    <!-- UI Header -->
+    <div class="absolute top-8 left-8 z-[1000] pointer-events-none">
+        <h1 class="text-4xl font-extrabold tracking-tighter text-white">
+            BẮC TRUNG BỘ <span class="text-emerald-500 text-lg block font-normal tracking-widest uppercase">GIS Strategic Analysis Portal</span>
+        </h1>
+        <div class="mt-2 h-1.5 w-32 bg-emerald-500 rounded-full"></div>
+    </div>
+
+    <!-- Sidebar Dashboard -->
+    <div id="info-panel" class="info-panel glass-panel">
+        <div class="p-8 pb-4 flex justify-between items-start">
+            <div>
+                <h2 id="province-name" class="text-4xl font-bold text-white tracking-tight">Tên Tỉnh</h2>
+                <p class="text-emerald-500 font-medium uppercase text-xs tracking-widest mt-1">Hồ sơ khu vực chiến lược</p>
+            </div>
+            <button onclick="closePanel()" class="text-gray-400 hover:text-white transition-colors text-3xl">&times;</button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto px-8 py-4 space-y-8 custom-scrollbar">
+            <!-- Image Showcase -->
+            <div class="img-container shadow-2xl">
+                <div class="absolute inset-0 bg-gradient-to-t from-slate-900/90 via-slate-900/20 to-transparent z-10"></div>
+                <img id="province-main-img" src="" alt="Cảnh quan tỉnh" class="province-img">
+                <div id="province-img-desc" class="absolute bottom-4 left-4 z-20 text-sm font-semibold text-white drop-shadow-lg">Cảnh quan đặc trưng</div>
+            </div>
+
+            <!-- Stats Grid -->
+            <div class="grid grid-cols-2 gap-4">
+                <div class="p-4 rounded-xl province-card">
+                    <p class="text-slate-400 text-[10px] uppercase font-bold tracking-widest mb-1">Độ che phủ rừng</p>
+                    <p id="forest-rate" class="text-2xl font-bold text-emerald-400">0%</p>
+                    <div class="stat-bar mt-2"><div id="forest-bar" class="stat-progress bg-emerald-500" style="width: 0%"></div></div>
+                </div>
+                <div class="p-4 rounded-xl province-card">
+                    <p class="text-slate-400 text-[10px] uppercase font-bold tracking-widest mb-1">Thế mạnh biển</p>
+                    <p id="sea-strength" class="text-lg font-bold text-blue-400">Chiến lược</p>
+                    <div class="mt-2 text-[9px] text-slate-500 italic">Kinh tế biển bền vững</div>
+                </div>
+            </div>
+
+            <!-- Detailed Content -->
+            <div class="space-y-6 pb-6">
+                <section class="flex gap-4 p-4 rounded-xl bg-white/5 border border-white/5 hover:bg-white/10 transition-colors">
+                    <div class="icon-circle">🌾</div>
+                    <div>
+                        <h3 class="text-emerald-400 font-bold text-xs uppercase tracking-wider mb-1">Nông nghiệp & Phát triển</h3>
+                        <p id="agri-info" class="text-slate-300 text-sm leading-relaxed text-justify"></p>
+                    </div>
+                </section>
+
+                <section class="flex gap-4 p-4 rounded-xl bg-white/5 border border-white/5 hover:bg-white/10 transition-colors">
+                    <div class="icon-circle">🌲</div>
+                    <div>
+                        <h3 class="text-emerald-400 font-bold text-xs uppercase tracking-wider mb-1">Lâm nghiệp & Bảo tồn</h3>
+                        <p id="forestry-info" class="text-slate-300 text-sm leading-relaxed text-justify"></p>
+                    </div>
+                </section>
+
+                <section class="flex gap-4 p-4 rounded-xl bg-white/5 border border-white/5 hover:bg-white/10 transition-colors">
+                    <div class="icon-circle">🐟</div>
+                    <div>
+                        <h3 class="text-emerald-400 font-bold text-xs uppercase tracking-wider mb-1">Thủy hải sản & Kinh tế biển</h3>
+                        <p id="fishery-info" class="text-slate-300 text-sm leading-relaxed text-justify"></p>
+                    </div>
+                </section>
+            </div>
+        </div>
+
+        <div class="p-8 border-t border-white/5 bg-black/20">
+            <button class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded-xl transition-all shadow-lg shadow-emerald-900/20 uppercase text-xs tracking-widest active:scale-95">
+                Xuất Báo Cáo Strategic Report
+            </button>
+        </div>
+    </div>
+
+    <!-- Legend UI -->
+    <div class="absolute bottom-8 left-8 z-[1000]">
+        <div class="bg-slate-900/95 backdrop-blur-xl p-5 rounded-2xl border border-white/10 shadow-2xl">
+            <div class="flex items-center gap-3 mb-4 border-b border-white/10 pb-2">
+                <div class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shadow-[0_0_10px_#10b981]"></div>
+                <span class="font-bold text-slate-200 text-xs uppercase tracking-widest">Hệ thống GIS tích hợp</span>
+            </div>
+            <div class="space-y-3">
+                <div class="flex items-center justify-between gap-12">
+                    <span class="text-slate-400 text-[10px] uppercase">Khu vực Bắc Trung Bộ</span>
+                    <span class="w-10 h-2 bg-emerald-500 rounded-full"></span>
+                </div>
+                <div class="flex items-center justify-between gap-12">
+                    <span class="text-slate-400 text-[10px] uppercase">Biển Đông / Lân cận</span>
+                    <span class="w-10 h-2 bg-slate-700 rounded-full"></span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <script>
+        // Province Database with your finalized Image URLs
+        const provinceData = {
+            "Thanh Hóa": {
+                agri: "Trọng điểm lương thực của vùng với đồng bằng sông Mã thâm canh cao. Phát triển nông nghiệp công nghệ cao và các vùng chuyên canh cây công nghiệp tập trung.",
+                forestry: "Độ che phủ rừng 53.4%. Đẩy mạnh trồng rừng phòng hộ ven biển và rừng sản xuất cung cấp nguyên liệu cho công nghiệp chế biến.",
+                fishery: "Khai thác hải sản tại ngư trường Vịnh Bắc Bộ. Đẩy mạnh nuôi trồng thủy sản nước lợ và dịch vụ hậu cần nghề cá tại Nghi Sơn.",
+                forestRate: 53.4,
+                sea: "Rất mạnh",
+                imgDesc: "Cầu Hàm Rồng & Sự phát triển kinh tế Thanh Hóa",
+                imgUrl: "https://static-images.vnncdn.net/files/publish/2023/4/6/a6ggggggggg-1667.jpg"
+            },
+            "Nghệ An": {
+                agri: "Diện tích đất nông nghiệp lớn nhất vùng. Nổi tiếng với mô hình chăn nuôi bò sữa tập trung và các vùng chè, cao su chuyên canh quy mô lớn.",
+                forestry: "Sở hữu Khu dự trữ sinh quyển miền Tây Nghệ An. Vườn quốc gia Pù Mát đóng vai trò bảo tồn đa dạng sinh học cấp quốc gia.",
+                fishery: "Sản lượng đánh bắt dẫn đầu khu vực. Phát triển mạnh chế biến hải sản xuất khẩu và đóng mới tàu thuyền công suất lớn.",
+                forestRate: 58.5,
+                sea: "Toàn diện",
+                imgDesc: "Vẻ đẹp du lịch biển & văn hóa Nghệ An",
+                imgUrl: "https://luhanhvietnam.com.vn/tour-du-lich/vnt_upload/tour/gioi-thieu-tour-nghe-an.jpg"
+            },
+            "Hà Tĩnh": {
+                agri: "Thâm canh lúa vùng đồng bằng sông La. Phát triển chăn nuôi trang trại và cây ăn quả đặc sản có giá trị kinh tế cao tại vùng đồi gò.",
+                forestry: "Hệ thống rừng phòng hộ ven biển đóng vai trò cực kỳ quan trọng trong việc ngăn chặn cát lấn và bảo vệ môi trường sinh thái.",
+                fishery: "Thế mạnh nuôi tôm trên cát dọc bờ biển. Khai thác hải sản gắn liền với các cảng cá truyền thống và khu kinh tế Vũng Áng.",
+                forestRate: 52.1,
+                sea: "Chiến lược",
+                imgDesc: "Thắng cảnh núi Hồng - sông Lam Hà Tĩnh",
+                imgUrl: "https://cdn.tgdd.vn/Files/2021/06/29/1364127/nhung-dia-diem-du-lich-tai-ha-tinh-hap-dan-du-khach-202308091615539212.jpg"
+            },
+            "Quảng Bình": {
+                agri: "Chuyển dịch cơ cấu sang cây trồng chịu hạn và chăn nuôi bò thịt. Phát triển các mô hình kinh tế trang trại tổng hợp hiệu quả.",
+                forestry: "Tỷ lệ che phủ rừng cao nhất cả nước (68%). Di sản Phong Nha - Kẻ Bàng là trung tâm bảo tồn thiên nhiên và phát triển du lịch sinh thái.",
+                fishery: "Phát triển mạnh đội tàu đánh bắt xa bờ. Nuôi trồng thủy sản nước lợ phát triển dọc theo hệ thống sông Nhật Lệ và sông Gianh.",
+                forestRate: 68.0,
+                sea: "Trọng điểm",
+                imgDesc: "Kỳ quan thiên nhiên Phong Nha - Kẻ Bàng",
+                imgUrl: "https://ik.imagekit.io/tvlk/blog/2021/09/du-lich-quang-binh-1.jpg?tr=dpr-2,w-675"
+            },
+            "Quảng Trị": {
+                agri: "Phát triển hồ tiêu, cao su trên đất đỏ bazan. Xây dựng thương hiệu gạo chất lượng cao tại các vùng thâm canh lúa Triệu Hải.",
+                forestry: "Đẩy mạnh trồng rừng gỗ lớn có chứng chỉ FSC. Rừng phòng hộ bảo vệ đầu nguồn và duy trì nguồn nước cho sản xuất.",
+                fishery: "Kinh tế biển gắn liền với đảo Cồn Cỏ. Phát triển nuôi trồng thủy sản nước lợ tại các vùng bãi bồi cửa sông.",
+                forestRate: 50.1,
+                sea: "Tiềm năng",
+                imgDesc: "Di tích lịch sử Thành cổ Quảng Trị",
+                imgUrl: "https://www.quangbinhtravel.vn/wp-content/uploads/2019/11/Thanh-co-Quang-Tri.jpg"
+            },
+            "Thừa Thiên Huế": {
+                agri: "Nông nghiệp hữu cơ, thâm canh lúa chất lượng cao. Phát triển cây ăn quả và chăn nuôi gia súc vùng gò đồi Nam Đông, A Lưới.",
+                forestry: "Bảo tồn nghiêm ngặt rừng đặc dụng cố đô và vườn quốc gia Bạch Mã. Phát triển kinh tế rừng gắn với bảo vệ nguồn nước.",
+                fishery: "Thế mạnh đặc biệt từ hệ đầm phá Tam Giang - Cầu Hai. Đây là trung tâm nuôi trồng và bảo tồn nguồn lợi thủy sản nước lợ lớn nhất vùng.",
+                forestRate: 57.2,
+                sea: "Đặc thù đầm phá",
+                imgDesc: "Cố đô Huế - Di sản Văn hóa Thế giới",
+                imgUrl: "https://bvhttdl.mediacdn.vn/291773308735864832/2022/6/13/1206thuathienhue2-1655085598122-16550855983252112209484.jpg"
+            }
+        };
+
+        const btbGeoData = {
+            "type": "FeatureCollection",
+            "features": [
+                { "type": "Feature", "properties": { "name": "Thanh Hóa" }, "geometry": { "type": "Polygon", "coordinates": [[[105.8, 20.2], [105.9, 19.8], [105.5, 19.3], [104.8, 19.7], [104.5, 20.3], [105.2, 20.6], [105.8, 20.2]]] } },
+                { "type": "Feature", "properties": { "name": "Nghệ An" }, "geometry": { "type": "Polygon", "coordinates": [[[105.5, 19.3], [105.7, 18.7], [105.0, 18.4], [104.2, 18.8], [103.9, 19.6], [104.8, 19.7], [105.5, 19.3]]] } },
+                { "type": "Feature", "properties": { "name": "Hà Tĩnh" }, "geometry": { "type": "Polygon", "coordinates": [[[105.7, 18.7], [106.3, 18.0], [105.5, 17.7], [105.2, 18.2], [105.0, 18.4], [105.7, 18.7]]] } },
+                { "type": "Feature", "properties": { "name": "Quảng Bình" }, "geometry": { "type": "Polygon", "coordinates": [[[106.3, 18.0], [106.8, 17.2], [106.1, 17.0], [105.7, 17.5], [105.5, 17.7], [106.3, 18.0]]] } },
+                { "type": "Feature", "properties": { "name": "Quảng Trị" }, "geometry": { "type": "Polygon", "coordinates": [[[106.8, 17.2], [107.4, 16.6], [106.5, 16.4], [106.1, 17.0], [106.8, 17.2]]] } },
+                { "type": "Feature", "properties": { "name": "Thừa Thiên Huế" }, "geometry": { "type": "Polygon", "coordinates": [[[107.4, 16.6], [108.2, 16.2], [107.7, 15.9], [107.1, 16.1], [106.5, 16.4], [107.4, 16.6]]] } }
+            ]
+        };
+
+        const map = L.map('map', {
+            center: [17.5, 106.5],
+            zoom: 7,
+            zoomControl: false,
+            attributionControl: false
+        });
+
+        // Use a professional dark basemap
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png').addTo(map);
+
+        let geojsonLayer;
+        let selectedLayer = null;
+
+        geojsonLayer = L.geoJSON(btbGeoData, {
+            style: (f) => ({ fillColor: '#10b981', weight: 2, opacity: 0.8, color: '#34d399', fillOpacity: 0.25 }),
+            onEachFeature: function(feature, layer) {
+                const name = feature.properties.name;
+                layer.bindTooltip(name, { className: 'custom-tooltip', sticky: true, direction: 'top' });
+                layer.on({
+                    mouseover: (e) => { 
+                        if (e.target !== selectedLayer) {
+                            e.target.setStyle({ fillOpacity: 0.5, weight: 3, color: '#6ee7b7' });
+                        }
+                    },
+                    mouseout: (e) => { 
+                        if (e.target !== selectedLayer) {
+                            geojsonLayer.resetStyle(e.target);
+                        }
+                    },
+                    click: (e) => {
+                        if (selectedLayer) geojsonLayer.resetStyle(selectedLayer);
+                        selectedLayer = e.target;
+                        selectedLayer.setStyle({ 
+                            fillColor: '#10b981', 
+                            fillOpacity: 0.7, 
+                            weight: 4, 
+                            color: '#fbbf24' 
+                        });
+                        showInfo(name);
+                        map.fitBounds(e.target.getBounds(), { padding: [120, 120] });
+                        L.DomEvent.stopPropagation(e);
+                    }
+                });
+            }
+        }).addTo(map);
+
+        function showInfo(name) {
+            const data = provinceData[name];
+            if (!data) return;
+            
+            document.getElementById('province-name').innerText = name;
+            document.getElementById('agri-info').innerText = data.agri;
+            document.getElementById('forestry-info').innerText = data.forestry;
+            document.getElementById('fishery-info').innerText = data.fishery;
+            document.getElementById('forest-rate').innerText = data.forestRate + "%";
+            
+            const bar = document.getElementById('forest-bar');
+            bar.style.width = '0%';
+            setTimeout(() => { bar.style.width = data.forestRate + "%"; }, 50);
+
+            document.getElementById('sea-strength').innerText = data.sea;
+            document.getElementById('province-img-desc').innerText = data.imgDesc;
+            
+            const imgElement = document.getElementById('province-main-img');
+            imgElement.src = data.imgUrl;
+            
+            // Fallback for broken links
+            imgElement.onerror = () => { 
+                imgElement.src = "https://images.unsplash.com/photo-1596401057633-5310bad5af23?auto=format&fit=crop&q=80&w=800"; 
+            };
+
+            document.getElementById('info-panel').classList.add('active');
+        }
+
+        function closePanel() {
+            document.getElementById('info-panel').classList.remove('active');
+            if (selectedLayer) { 
+                geojsonLayer.resetStyle(selectedLayer); 
+                selectedLayer = null; 
+            }
+        }
+
+        map.on('click', closePanel);
+    </script>
+</body>
+</html>
